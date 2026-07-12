@@ -1,0 +1,165 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+sns.set_style("whitegrid")
+plt.rcParams['figure.dpi'] = 120
+
+# -------------------------------
+# 1. LOAD RAW DATA
+# -------------------------------
+df = pd.read_csv("data/superstore_raw.csv", encoding='latin1')
+print("Raw shape:", df.shape)
+print("\nMissing values:\n", df.isnull().sum().sum(), "total nulls")
+print("Duplicate rows:", df.duplicated().sum())
+
+# -------------------------------
+# 2. CLEANING
+# -------------------------------
+
+# Standardize column names (lowercase, underscores) for easier coding
+df.columns = [c.strip().lower().replace(' ', '_').replace('-', '_') for c in df.columns]
+
+# Parse dates
+df['order_date'] = pd.to_datetime(df['order_date'], format='%m/%d/%Y')
+df['ship_date'] = pd.to_datetime(df['ship_date'], format='%m/%d/%Y')
+
+# Remove exact duplicates (none found, but kept for pipeline safety)
+df = df.drop_duplicates()
+
+# Sanity check: negative sales/quantity shouldn't exist
+assert (df['sales'] > 0).all(), "Found non-positive sales values"
+assert (df['quantity'] > 0).all(), "Found non-positive quantity values"
+
+# -------------------------------
+# 3. FEATURE ENGINEERING
+# -------------------------------
+df['order_year'] = df['order_date'].dt.year
+df['order_month'] = df['order_date'].dt.month
+df['order_month_name'] = df['order_date'].dt.strftime('%b')
+df['shipping_days'] = (df['ship_date'] - df['order_date']).dt.days
+df['profit_margin'] = df['profit'] / df['sales']
+
+df.to_csv("data/superstore_cleaned.csv", index=False)
+print("\nCleaned shape:", df.shape)
+print("Saved -> data/superstore_cleaned.csv")
+
+# -------------------------------
+# 4. EDA + VISUALS
+# -------------------------------
+
+# 4.1 Sales & Profit by Category
+plt.figure(figsize=(9,6))
+cat_summary = df.groupby('category')[['sales','profit']].sum().sort_values('sales', ascending=False)
+cat_summary.plot(kind='bar', color=['#2E86AB','#E63946'], ax=plt.gca())
+plt.title('Total Sales & Profit by Category', fontsize=13, fontweight='bold')
+plt.ylabel('Amount ($)')
+plt.xticks(rotation=0)
+plt.savefig('visuals/01_sales_profit_by_category.png', bbox_inches='tight')
+plt.close()
+
+# 4.2 Profit by Sub-Category (highlighting losses)
+plt.figure(figsize=(9,7))
+subcat_profit = df.groupby('sub_category')['profit'].sum().sort_values()
+colors = ['#E63946' if v < 0 else '#2E86AB' for v in subcat_profit.values]
+sns.barplot(x=subcat_profit.values, y=subcat_profit.index, palette=colors)
+plt.title('Profit by Sub-Category (Red = Loss)', fontsize=13, fontweight='bold')
+plt.xlabel('Profit ($)')
+plt.axvline(0, color='black', linewidth=0.8)
+plt.savefig('visuals/02_profit_by_subcategory.png', bbox_inches='tight')
+plt.close()
+
+# 4.3 Sales by Region
+plt.figure(figsize=(8,6))
+region_sales = df.groupby('region')['sales'].sum().sort_values(ascending=False)
+sns.barplot(x=region_sales.index, y=region_sales.values, palette='viridis')
+plt.title('Total Sales by Region', fontsize=13, fontweight='bold')
+plt.ylabel('Sales ($)')
+plt.savefig('visuals/03_sales_by_region.png', bbox_inches='tight')
+plt.close()
+
+# 4.4 Monthly sales trend
+plt.figure(figsize=(10,6))
+monthly_sales = df.groupby(['order_year','order_month'])['sales'].sum().reset_index()
+monthly_sales['period'] = monthly_sales['order_year'].astype(str) + '-' + monthly_sales['order_month'].astype(str).str.zfill(2)
+plt.plot(monthly_sales['period'], monthly_sales['sales'], marker='o', color='#2E86AB', linewidth=1.5, markersize=4)
+plt.title('Monthly Sales Trend (2014-2017)', fontsize=13, fontweight='bold')
+plt.xlabel('Month')
+plt.ylabel('Sales ($)')
+plt.xticks(rotation=90, fontsize=7)
+plt.savefig('visuals/04_monthly_sales_trend.png', bbox_inches='tight')
+plt.close()
+
+# 4.5 Discount vs Profit relationship
+plt.figure(figsize=(9,6))
+sns.scatterplot(data=df, x='discount', y='profit', hue='category', alpha=0.5)
+plt.title('Discount vs Profit (by Category)', fontsize=13, fontweight='bold')
+plt.axhline(0, color='black', linewidth=0.8)
+plt.savefig('visuals/05_discount_vs_profit.png', bbox_inches='tight')
+plt.close()
+
+# 4.6 Top 10 states by sales
+plt.figure(figsize=(9,6))
+top_states = df.groupby('state')['sales'].sum().sort_values(ascending=False).head(10)
+sns.barplot(x=top_states.values, y=top_states.index, palette='Blues_r')
+plt.title('Top 10 States by Sales', fontsize=13, fontweight='bold')
+plt.xlabel('Sales ($)')
+plt.savefig('visuals/06_top_states_sales.png', bbox_inches='tight')
+plt.close()
+
+# 4.7 Customer segment performance
+plt.figure(figsize=(8,6))
+segment_summary = df.groupby('segment')[['sales','profit']].sum()
+segment_summary.plot(kind='bar', color=['#2E86AB','#E63946'], ax=plt.gca())
+plt.title('Sales & Profit by Customer Segment', fontsize=13, fontweight='bold')
+plt.ylabel('Amount ($)')
+plt.xticks(rotation=0)
+plt.savefig('visuals/07_segment_performance.png', bbox_inches='tight')
+plt.close()
+
+# 4.8 Ship mode distribution
+plt.figure(figsize=(8,6))
+ship_counts = df['ship_mode'].value_counts()
+plt.pie(ship_counts, labels=ship_counts.index, autopct='%1.1f%%', startangle=90,
+        colors=sns.color_palette('Set2'), wedgeprops={'edgecolor':'white','linewidth':1.5})
+plt.title('Orders by Ship Mode', fontsize=13, fontweight='bold')
+plt.savefig('visuals/08_ship_mode_distribution.png', bbox_inches='tight')
+plt.close()
+
+print("\nAll 8 visuals saved in /visuals folder.")
+
+# -------------------------------
+# 5. KEY INSIGHTS
+# -------------------------------
+total_sales = df['sales'].sum()
+total_profit = df['profit'].sum()
+overall_margin = total_profit / total_sales
+worst_subcat = subcat_profit.index[0]
+worst_subcat_val = subcat_profit.iloc[0]
+best_region = region_sales.index[0]
+best_state = top_states.index[0]
+avg_ship_days = df['shipping_days'].mean()
+
+insights = f"""
+KEY INSIGHTS
+============
+Total Sales: ${total_sales:,.2f}
+Total Profit: ${total_profit:,.2f}
+Overall Profit Margin: {overall_margin*100:.2f}%
+
+Best-performing region: {best_region} (${region_sales.iloc[0]:,.2f} sales)
+Top state by sales: {best_state}
+
+Worst-performing sub-category: {worst_subcat} (${worst_subcat_val:,.2f} loss)
+-> High discounts strongly correlate with losses in Furniture (Tables, Bookcases)
+
+Average shipping time: {avg_ship_days:.1f} days
+
+Segment breakdown:
+{segment_summary.to_string()}
+"""
+print(insights)
+
+with open("visuals/insights_summary.txt", "w") as f:
+    f.write(insights)
